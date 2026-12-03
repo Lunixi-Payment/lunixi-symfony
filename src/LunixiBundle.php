@@ -7,9 +7,12 @@ use Lunixi\Sdk\Commerce\CheckoutService;
 use Lunixi\Sdk\Commerce\LedgerStore;
 use Lunixi\Sdk\Commerce\SecretBox;
 use Lunixi\Sdk\LunixiClient;
+use Lunixi\Sdk\Wallet\Portal\CustomerSessionLockInterface;
+use Lunixi\Sdk\Wallet\Portal\CustomerTokenStoreInterface;
 use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
+use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\HttpKernel\Bundle\AbstractBundle;
 
@@ -39,6 +42,16 @@ final class LunixiBundle extends AbstractBundle
         $children->scalarNode('merchant_id')->defaultValue('');
         $children->scalarNode('webhook_secret')->defaultValue('');
         $children->scalarNode('storage_key')->defaultValue('');
+        $wallet = $children->arrayNode('wallet_customer_session');
+        $wallet->canBeEnabled();
+        $session = $wallet->children();
+        $session->scalarNode('client_instance_id')->defaultNull();
+        $session->scalarNode('client_instance_id_file')->defaultValue('%kernel.project_dir%/var/lunixi/wallet-client-instance-id');
+        $session->scalarNode('client_label')->defaultValue('');
+        $session->integerNode('refresh_skew')->min(30)->max(600)->defaultValue(30);
+        $session->scalarNode('cache_pool')->defaultValue('cache.app');
+        $session->scalarNode('lock_factory')->defaultValue('lock.factory');
+        $session->scalarNode('encryption_key')->defaultValue('');
     }
     /** @param array<string,mixed> $config */
     public function loadExtension(array $config, ContainerConfigurator $container, ContainerBuilder $builder): void
@@ -57,5 +70,20 @@ final class LunixiBundle extends AbstractBundle
             $builder->register(MerchantContext::class)->setArguments([$config['merchant_id'], $config['webhook_secret']]);
             $builder->register(InstallLedgerCommand::class)->setArguments([new Reference(DoctrineLedgerStore::class)])->addTag('console.command', ['command' => 'lunixi:ledger:install']);
         }
+        if ($config['wallet_customer_session']['enabled']) {
+            $this->loadWalletCustomerSessions($config['wallet_customer_session'], $builder);
+        }
+    }
+    /** @param array<string,mixed> $session */
+    private function loadWalletCustomerSessions(array $session, ContainerBuilder $builder): void
+    {
+        $box = new Definition(SecretBox::class, [$session['encryption_key']]);
+        $builder->register(WalletCustomerTokenStore::class)->setArguments([new Reference($session['cache_pool']), $box, $session['refresh_skew']]);
+        $builder->setAlias(CustomerTokenStoreInterface::class, WalletCustomerTokenStore::class);
+        $builder->register(WalletCustomerSessionLock::class)->setArguments([new Reference($session['lock_factory'])]);
+        $builder->setAlias(CustomerSessionLockInterface::class, WalletCustomerSessionLock::class);
+        $builder->register(WalletClientInstanceId::class)->setArguments([$session['client_instance_id'], $session['client_instance_id_file']]);
+        $builder->register(WalletCustomers::class)->setArguments([new Reference(LunixiClient::class), new Reference(CustomerTokenStoreInterface::class), new Reference(CustomerSessionLockInterface::class), new Reference(WalletClientInstanceId::class), $session['client_label']]);
+        $builder->setAlias('lunixi.wallet_customers', WalletCustomers::class);
     }
 }

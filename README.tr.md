@@ -72,6 +72,14 @@ Uygulama callback’i aynı transaction içinde güncel siparişi kilitleyip ba�
 
 Yetki/CSRF kontrolünden sonra kalıcı yerel işlem kimliğiyle `mutate($orderKey, $operationId, 'refund', $amountMinor, $applyNativeOrder)` çağırın. `operationStatus` sonucu yalnız `confirmed` olduğunda başarı gösterin. `pending` veya `uncertain` sonucu yeni anahtarla tekrarlamayın; aynı kimlik ve gövdeyi kullanın. `capture` tutar alır, `void` için tutar `null` olur. Kısmi çekim siparişi tamamlamaz; iade yalnız çekilen bakiye üzerinden yapılır. Ürün/KDV alacak belgeleri, stok iadesi ve fulfillment uygulama politikanızdır.
 
+## Cüzdan müşteri oturumu
+
+> PHP SDK ^2.3.0 gerekir (henüz yayınlanmadı); gateway uçları henüz canlıda değil.
+
+Oturum açmış müşteriniz için merchant onaylı cüzdan oturumu açar, müşterinin kendi cüzdan uçlarını sunucunuzdan çağırırsınız. Anahtar `wallet:customer-session:create` ve `wallet:enduser:read` izinlerini ister. `symfony/lock` kurun, bir kilit deposu ve `lunixi.wallet_customer_session.enabled: true` ayarlayın; `client_label` (kod iletisinde görünen mağaza adı), `encryption_key` (`%env(base64:LUNIXI_WALLET_SESSION_KEY)%`, ayrı rastgele 32 bayt) zorunludur. İsteğe bağlı: `client_instance_id`, `client_instance_id_file`, `refresh_skew` (30–600 sn), `cache_pool`, `lock_factory`. Paket rota veya denetleyici eklemez; ekranları uygulamanız kurar.
+
+`WalletCustomers` servisi: `target($programId, $externalCustomerId)`, `clientLabel()`, `saveSession($customerKey, $completeYaniti)`, `hasSession()`, `forgetSession()`, `portal($customerKey)`. `$customerKey` sizin sabit müşteri kimliğinizdir, istekten alınmaz. Jetonlar `cache_pool` içinde müşteri anahtarının özetiyle ve `encryption_key` ile şifreli tutulur; havuzu temizlemek ya da anahtarı değiştirmek müşterilerin oturumunu kapatır. Yenileme müşteri kilidi altında yapılır; tek kullanımlık yenileme jetonu iki kez gönderilmez. `client_instance_id` boşsa bir kez rastgele üretilip `client_instance_id_file` dosyasında saklanır, alan adından türetilmez; birden çok sunucuda aynı değeri açıkça verin.
+
 ## Kontroller
 
 `composer install`, `vendor/bin/phpunit`, `vendor/bin/phpstan analyse --no-progress`, `composer audit --locked` çalıştırılır. Gerçek MariaDB concurrency/rollback testleri için yalnız açıkça ayrılmış `lunixi_` test veritabanını `LUNIXI_TEST_DB_FILE` ile verin. Gateway çağrıları sentetiktir; gerçek tahsilat yapılmaz. [Doğrulama](docs/VERIFICATION.md) · [Güvenlik](SECURITY.md) · [Katkı](CONTRIBUTING.md).

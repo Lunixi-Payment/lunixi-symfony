@@ -8,7 +8,7 @@
 
 Inject the existing Lunixi PHP SDK into Symfony, or enable its durable checkout workflow on the same Doctrine connection as your orders. The bundle registers services and a schema command; your application owns routes, authentication, order permissions and fulfillment. No public payment endpoint is silently installed.
 
-Requires PHP 8.1+, a supported Symfony 6.4/7.4/8.1 release and PHP SDK ^2.0.1. Commerce needs a transactional Doctrine DBAL connection: MySQL/InnoDB, PostgreSQL or SQLite. The application must use the same connection for its order changes. Native local verification used Symfony 8.1.10, DBAL 4.5.0, PHP 8.4, SQLite and MariaDB; see [verification](docs/VERIFICATION.md).
+Requires PHP 8.1+, a supported Symfony 6.4/7.4/8.1 release and PHP SDK ^2.0.1 (wallet customer sessions: ^2.3.0, not released yet). Commerce needs a transactional Doctrine DBAL connection: MySQL/InnoDB, PostgreSQL or SQLite. The application must use the same connection for its order changes. Native local verification used Symfony 8.1.10, DBAL 4.5.0, PHP 8.4, SQLite and MariaDB; see [verification](docs/VERIFICATION.md).
 
 ## Install
 
@@ -130,6 +130,39 @@ $status = $checkout->operationStatus($orderKey, 'refund:1001:1');
 ```
 
 Only `state === 'confirmed'` is a completed operation. An asynchronous 2xx can remain `pending`; a timeout is `uncertain`. Retry the same ID/body; fresh operation IDs are blocked while an operation is unresolved. Use `capture` with a minor-unit amount or `void` with `null`. Partial capture stays on hold; refunds are limited to captured funds. Native credit notes, tax adjustments, restocking and notifications remain your domain policy. See the SDK's [commerce contract](https://github.com/Lunixi-Payment/lunixi-php/blob/main/COMMERCE.md).
+
+## Wallet customer sessions
+
+> Needs PHP SDK ^2.3.0 (not released yet); the gateway routes are not live yet.
+
+Open a merchant-vouched wallet session for a signed-in customer and call that customer's own wallet routes from your server. The key needs `wallet:customer-session:create` and `wallet:enduser:read`. Install `symfony/lock`, enable a lock store and the session services; no routes or controllers are added:
+
+```yaml
+framework:
+  lock: '%env(LOCK_DSN)%'   # shared by every server: redis://…, pdo, or flock on one host
+lunixi:
+  wallet_customer_session:
+    enabled: true
+    client_label: 'Example Store'                          # shown in the code message, 2-64 characters
+    encryption_key: '%env(base64:LUNIXI_WALLET_SESSION_KEY)%'  # separate random 32-byte key
+    client_instance_id: '%env(default::LUNIXI_WALLET_CLIENT_INSTANCE_ID)%'
+    # client_instance_id_file: '%kernel.project_dir%/var/lunixi/wallet-client-instance-id'
+    # refresh_skew: 30          # seconds, 30-600
+    # cache_pool: 'cache.app'   # a private pool shared by every server
+    # lock_factory: 'lock.factory'
+```
+
+```php
+use Lunixi\Symfony\WalletCustomers;
+
+$target = $customers->target($programId, $externalCustomerId);
+$start = $lunixi->wallet()->customerSessions->start($target + ['clientLabel' => $customers->clientLabel(), 'locale' => 'tr'], $idempotencyKey);
+$issued = $lunixi->wallet()->customerSessions->complete($target + ['challengeId' => $start['challengeId'], 'code' => $code]);
+$customers->saveSession($customerKey, $issued);
+$balances = $customers->portal($customerKey)->balances();
+```
+
+`$customerKey` is your own stable id of the signed-in customer, never request input. Tokens are sealed with `encryption_key` in `cache_pool` under a hash of the customer key until the refresh token expires; clearing the pool or changing the key signs customers out. A refresh runs under the customer's lock, so a single-use refresh token is never sent twice. `client_instance_id` identifies this installation: when empty, a random id is created once in `client_instance_id_file` (never derived from the domain). Several servers must share one id: set it explicitly. `forgetSession()` is your sign-out; `customerSessions->revoke($target)` revokes this installation's access.
 
 ## Development and checks
 

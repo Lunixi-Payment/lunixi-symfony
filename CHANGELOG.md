@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.0 — 2026-12-03
+
+- Wallet customer sessions (requires PHP SDK ^2.3.0, not released yet; the gateway routes are not live yet). New `wallet_customer_session` configuration (disabled by default): `client_instance_id`, `client_instance_id_file`, `client_label`, `refresh_skew` (30-600 s), `cache_pool`, `lock_factory`, `encryption_key`. When enabled: `WalletCustomerTokenStore` (the SDK's `CustomerTokenStoreInterface`; PSR-6 pool, sealed with a separate 32-byte key, keyed by a hash of the customer key, kept until the refresh token expires), `WalletCustomerSessionLock` (`CustomerSessionLockInterface` on `symfony/lock`), `WalletClientInstanceId` (configured, or a random id created once in a file; never derived from the domain) and `WalletCustomers` (`target()`, `clientLabel()`, `saveSession()`, `hasSession()`, `forgetSession()`, `portal()`). `symfony/lock` is suggested. No routes or controllers are added.
+
 ## 2.0.0 — 2026-11-21
 
 - **Breaking:** requires PHP SDK ^2.0.1. Payment requests require the order details (buyer, billing address, at least one basket item; shipping address for a `PHYSICAL` item): `CheckoutService::start()` refuses an `OrderSnapshot` without them (`withBuyer()`, `withBillingAddress()`, `withShippingAddress()`, `withBasketItems()`) before reserving the attempt. The README examples pass them. See the PHP SDK 2.0.0 changelog.
